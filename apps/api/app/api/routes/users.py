@@ -2,6 +2,7 @@ from datetime import timedelta
 from email.message import EmailMessage
 import secrets
 import smtplib
+import unicodedata
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -19,6 +20,10 @@ from app.models.sessions import UserSession
 from app.services.permissions import effective_permissions, has_permission
 
 router = APIRouter(prefix="/v1/users", tags=["users"])
+_EMAIL_GREETING_BIDI_CONTROLS = frozenset(
+    "\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
+)
+_EMAIL_GREETING_ZERO_WIDTH_SPACES = frozenset({"\u200b", "\ufeff"})
 
 
 class UserInput(BaseModel):
@@ -109,6 +114,21 @@ def _send_email(email: str, subject: str, body: str) -> bool:
         return False
 
 
+def _email_greeting_name(value: str) -> str:
+    """Format a name for a single plaintext greeting line without changing storage."""
+    safe_characters = []
+    for char in value:
+        category = unicodedata.category(char)
+        is_line_or_control = category == "Cc" or category in {"Zl", "Zp"}
+        is_invisible_display_control = (
+            char in _EMAIL_GREETING_BIDI_CONTROLS
+            or char in _EMAIL_GREETING_ZERO_WIDTH_SPACES
+        )
+        safe_characters.append(" " if is_line_or_control or is_invisible_display_control else char)
+    safe = "".join(safe_characters)
+    return " ".join(safe.split())
+
+
 @router.get("")
 def list_users(response: Response, db: Session = Depends(get_db), _actor: User = Depends(require_permission("users", "read")),
                search: str | None = None, role: str | None = None, status_filter: str | None = Query(default=None, alias="status"),
@@ -183,7 +203,7 @@ def create_user(payload: UserInput, db: Session = Depends(get_db), _actor: User 
         db.rollback()
         raise HTTPException(409, "A user with this email already exists")
     user = _load_user(db, user.id)
-    email_sent = False if not payload.send_credentials else _send_email(email, "Your Nexus account", f"Hello {user.full_name},\n\nAccount: {email}\nTemporary password: {temp_password}\nLogin: {settings.app_login_url}\nChange this password at first login. It expires in {settings.temporary_password_hours} hours.\n\nContact an administrator if you did not expect this account.")
+    email_sent = False if not payload.send_credentials else _send_email(email, "Your Nexus account", f"Hello {_email_greeting_name(user.full_name)},\n\nAccount: {email}\nTemporary password: {temp_password}\nLogin: {settings.app_login_url}\nChange this password at first login. It expires in {settings.temporary_password_hours} hours.\n\nContact an administrator if you did not expect this account.")
     result = _serialize(user)
     result.update({
         "email_sent": email_sent,
@@ -247,7 +267,7 @@ def reset_password(user_id: UUID, db: Session = Depends(get_db), _actor: User = 
     user.password_expires_at = utcnow_naive() + timedelta(hours=settings.temporary_password_hours)
     db.query(UserSession).filter(UserSession.user_id == user.id, UserSession.revoked_at.is_(None)).update({UserSession.revoked_at: utcnow_naive()})
     db.commit()
-    sent = _send_email(user.email, "Your Nexus password was reset", f"Hello {user.full_name},\n\nTemporary password: {password}\nLogin: {settings.app_login_url}\nIt expires in {settings.temporary_password_hours} hours and must be changed at next login. Contact an administrator if you did not request this reset.")
+    sent = _send_email(user.email, "Your Nexus password was reset", f"Hello {_email_greeting_name(user.full_name)},\n\nTemporary password: {password}\nLogin: {settings.app_login_url}\nIt expires in {settings.temporary_password_hours} hours and must be changed at next login. Contact an administrator if you did not request this reset.")
     result = {"message": "Temporary password generated", "email_sent": sent, "password_expires_at": user.password_expires_at}
     if not sent:
         result["message"] = "Password reset was saved, but the email failed. Check SMTP configuration and retry Reset password. No password was returned."
