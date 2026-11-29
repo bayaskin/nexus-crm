@@ -96,12 +96,16 @@ docker compose --project-name nexus-qa --env-file .env.qa -f docker-compose.qa.y
 docker compose --project-name nexus-qa --env-file .env.qa -f docker-compose.qa.yml --profile test run --rm ui-tests
 ```
 
-Backend unit tests use a separate image built from `apps/api/requirements-dev.txt`; pytest is installed at image-build time, never at container runtime. The `qa-unit-tests` service has no network (`network_mode: none`), receives only an in-memory SQLite URL and a test signing key, and its guard rejects MySQL URLs or host settings. Its fixed command runs the guarded maintenance-command tests and the authentication SQL lock-order regression with pytest and no cache provider. Build and run them explicitly:
+Backend unit tests use a separate image built from `apps/api/requirements-dev.txt`; pytest is installed at image-build time, never at container runtime. The `qa-unit-tests` service has no network (`network_mode: none`), receives only an in-memory SQLite URL and a test signing key, and its guard rejects MySQL URLs or host settings. Its fixed command runs the guarded maintenance-command, authentication SQL lock-order, user-delivery formatting, and admission regression tests with pytest and no cache provider. Build and run them explicitly:
 
 ```bash
 docker compose --project-name nexus-qa --env-file .env.qa -f docker-compose.qa.yml build qa-unit-tests
 docker compose --project-name nexus-qa --env-file .env.qa -f docker-compose.qa.yml --profile test run --rm qa-unit-tests
 ```
+
+QA test services use an outer diagnostic boundary. Pytest and Playwright child stdout/stderr are discarded; only a bounded JSON summary is written from allowlisted test identifiers, phases, source locations, outcomes, and reason codes. Parameterized pytest identifiers are hashed, Playwright identifiers are hashes, and HTTP status details are emitted only from the explicit safe status assertion contract. Collection/configuration failures, malformed or missing diagnostic reports, and cleanup failures remain nonzero infrastructure failures. The wrapper preserves test process exit status and forwards termination signals. Local non-QA Playwright reporter and artifact behavior remains unchanged. QA traces, screenshots, videos, HTML reports, and DOM snapshots remain disabled.
+
+The diagnostic regression probes use synthetic values and include an unprotected positive control. They run within the guarded API and UI test services. The outer wrappers accept only fixed runner modes and fixed selectors; they do not accept test paths, shell commands, Docker options, or environment descriptors from test content.
 
 ### Disposable MySQL admission concurrency tests
 
@@ -195,6 +199,8 @@ Runs use the built-in mock provider and need no AI key, GitHub access, test runn
 
 Runs are persisted, but this step uses FastAPI in-process background tasks rather than a durable queue. In-flight work is not resumed after an API restart; stale active records are marked `timed_out` when read or cancelled after their configured progress timeout.
 
+The proposed future direction for proactive quality intelligence, evidence-backed findings, and staged approval gates is documented in [Proactive Quality Intelligence](docs/proactive-quality-intelligence.md). Current S1 verification status is tracked in the [Security Track S1 findings register](docs/security-track-s1-register.md). These documents do not advance the current Phase 3B.1 checkpoint or add execution capability.
+
 ### GitHub pull request ingestion
 
 The webhook receiver is `POST /api/v1/integrations/github/webhook`. It accepts signed `pull_request` events for `opened`, `reopened`, and `synchronize`; other events/actions are acknowledged as ignored. Configure `GITHUB_WEBHOOK_SECRET`, a read-only `GITHUB_TOKEN` with Pull requests read access, and an exact comma-separated `GITHUB_ALLOWED_REPOSITORIES` allowlist such as `owner/repository`. These values are passed to the API container by Compose and are not returned by the API. Keep real values in the local `.env`, not in Git. GitHub should send the `X-Hub-Signature-256`, `X-GitHub-Event`, and `X-GitHub-Delivery` headers.
@@ -204,3 +210,43 @@ The webhook HMAC is checked before payload parsing. Repository identity is check
 Apply the GitHub ingestion migration with `docker compose exec api alembic upgrade head`. Configure the same webhook secret in the GitHub webhook settings and in `GITHUB_WEBHOOK_SECRET`; never commit either secret.
 
 Apply database changes with `docker compose exec api alembic upgrade head`. Run backend contract tests with `docker compose --profile test run --rm api-tests` and UI tests with `docker compose --profile test run --rm ui-tests`.
+
+### S1.3 guarded lifecycle and diagnostic verification
+
+The fixed `qa-unit-tests` selector runs against in-memory SQLite with `network_mode: none`; it does not receive MySQL URLs or credentials. It includes the existing administrator, authentication, delivery, and admission unit files plus the Agentic QA foundation, orchestrator, API, GitHub ingestion, impact, trusted registry, planning provider/stage, test-plan contract, and diagnostic-runner regression files. Selectors are hardcoded in `infra/qa/qa_pytest_runner.py`; arguments and paths are not accepted from callers. Run it with:
+
+```sh
+docker compose --project-name nexus-qa --env-file .env.qa -f docker-compose.qa.yml --profile test build qa-unit-tests
+docker compose --project-name nexus-qa --env-file .env.qa -f docker-compose.qa.yml --profile test run --rm qa-unit-tests
+```
+
+The separate `docker-compose.qa-github-test.yml` project runs GitHub MySQL migration round-trips only against a new MySQL service whose data directory is tmpfs. Its internal network has no external connection, published port, named volume, or bind-mounted database directory. It refuses any project identity other than `nexus-qa-github-test`. Generate a private, ignored environment file containing fresh synthetic test secrets (the committed example contains public placeholders):
+
+```sh
+python3 - <<'PY'
+import secrets
+from pathlib import Path
+values = {
+    "COMPOSE_PROJECT_NAME": "nexus-qa-github-test",
+    "QA_GITHUB_TEST_PROJECT": "nexus-qa-github-test",
+    "QA_DATABASE_NAME": "nexus_qa_test",
+    "QA_DATABASE_USER": "nexus_qa_runner",
+    "QA_DATABASE_PASSWORD": secrets.token_hex(32),
+    "QA_MYSQL_ROOT_PASSWORD": secrets.token_hex(32),
+}
+path = Path(".env.qa-github-test")
+with path.open("x", encoding="utf-8") as stream:
+    stream.write("".join(f"{key}={value}\n" for key, value in values.items()))
+path.chmod(0o600)
+PY
+docker compose --project-name nexus-qa-github-test --env-file .env.qa-github-test -f docker-compose.qa-github-test.yml --profile github config --quiet
+docker compose --project-name nexus-qa-github-test --env-file .env.qa-github-test -f docker-compose.qa-github-test.yml --profile github build qa-github-migrate qa-github-mysql-tests
+docker compose --project-name nexus-qa-github-test --env-file .env.qa-github-test -f docker-compose.qa-github-test.yml --profile github run --rm qa-github-migrate
+docker compose --project-name nexus-qa-github-test --env-file .env.qa-github-test -f docker-compose.qa-github-test.yml --profile github run --rm qa-github-mysql-tests
+docker compose --project-name nexus-qa-github-test --env-file .env.qa-github-test -f docker-compose.qa-github-test.yml down --remove-orphans
+rm -f .env.qa-github-test
+```
+
+The image runner has fixed 10-minute (`unit`) and 15-minute (`api`, UI, MySQL) watchdog deadlines, followed by a 3-second graceful termination window and process-group kill. Pytest accepts exit status 0 only with at least one fully reported collected test, complete phase evidence, no failures, and a matching child exit 0; ordinary skips and expected xfails are allowed. Exit status 1 requires failure evidence and a nonzero child result. Pytest's status 2 is accepted only for a recorded collection failure with zero collected tests; otherwise interruption/incomplete evidence fails closed. No-tests-collected status 5, incomplete phase reports, malformed evidence, and contradictory status/counts fail closed. `xfail_strict=true` makes unexpected passes failures. Playwright uses its final result per test after retries, records retry count and flaky outcome, requires all discovered tests to report a final result, and only accepts `passed` with child exit 0 and no failures; skips are allowed. Timed-out/interrupted Playwright runs and wrapper watchdog expiry are reported as infrastructure failures, never success.
+
+These wrappers bound and filter diagnostic output for trusted, version-controlled test code. They do not sandbox malicious test code. Do not feed PR-controlled code or generated test content to these runners.
