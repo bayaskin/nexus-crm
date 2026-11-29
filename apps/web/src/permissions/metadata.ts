@@ -46,6 +46,10 @@ const definitions: Record<string, Pick<PermissionInfo, "label" | "description">>
   "reports:read": { label: "View reports", description: "This access setting is registered, but no reports API is currently available." },
 };
 
+function ownLookup<T>(values: Record<string, T>, key: string): T | undefined {
+  return Object.hasOwn(values, key) ? values[key] : undefined;
+}
+
 function titleCase(value: string) {
   return value
     .replace(/[_-]+/g, " ")
@@ -57,7 +61,8 @@ function fallbackDefinition(key: string) {
     return { label: "All permissions", description: "Access all available functions.", group: "general", groupLabel: "General" };
   }
   const [resource = "", action = ""] = key.split(":", 2);
-  const resourceLabel = groups[resource] || titleCase(resource || "Other access");
+  const resourceLabel =
+    ownLookup(groups, resource) || titleCase(resource || "Other access");
   const actions: Record<string, string> = {
     read: "View",
     create: "Create",
@@ -69,24 +74,24 @@ function fallbackDefinition(key: string) {
     adjust: "Adjust",
     cancel: "Cancel",
   };
-  const actionLabel = actions[action] || titleCase(action || "Access");
+  const actionLabel = ownLookup(actions, action) || titleCase(action || "Access");
   return {
     label: `${actionLabel} ${resourceLabel.toLowerCase()}`,
     description: `Allows this person to ${actionLabel.toLowerCase()} ${resourceLabel.toLowerCase()}.`,
     group: resource || "general",
-    groupLabel: groups[resource] || titleCase(resource || "General"),
+    groupLabel: ownLookup(groups, resource) || titleCase(resource || "General"),
   };
 }
 
 export function describePermission(key: string): PermissionInfo {
-  const definition = definitions[key];
+  const definition = ownLookup(definitions, key);
   if (!definition) return { key, ...fallbackDefinition(key) };
   const resource = key.split(":", 1)[0];
   return {
     key,
     ...definition,
     group: resource,
-    groupLabel: groups[resource] || titleCase(resource),
+    groupLabel: ownLookup(groups, resource) || titleCase(resource),
   };
 }
 

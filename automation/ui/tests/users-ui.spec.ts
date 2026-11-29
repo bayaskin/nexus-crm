@@ -1,4 +1,9 @@
 import { test, expect, type Page } from "@playwright/test";
+import {
+  prototypeMonitorPositiveControl,
+  prototypeSnapshotChanged,
+  snapshotPagePrototypes,
+} from "../fixtures/prototype-monitor.mjs";
 
 const basePermissions = [
   "users:read", "users:create", "users:update", "users:deactivate",
@@ -33,8 +38,14 @@ const seedUser = {
   must_change_password: false,
 };
 
-function userAt(index: number) {
-  if (index === 0) return { ...seedUser };
+function userAt(index: number, extraOverrideKeys: string[] = []) {
+  if (index === 0) return {
+    ...seedUser,
+    permission_overrides: {
+      ...seedUser.permission_overrides,
+      ...Object.fromEntries(extraOverrideKeys.map(key => [key, "deny"])),
+    },
+  };
   return {
     ...seedUser,
     id: `user-${index + 1}`,
@@ -48,7 +59,12 @@ function userAt(index: number) {
   };
 }
 
-async function mockUsersPage(page: Page, permissions = basePermissions) {
+async function mockUsersPage(
+  page: Page,
+  permissions = basePermissions,
+  catalogPermissionKeys = permissionKeys,
+  extraOverrideKeys: string[] = [],
+) {
   let currentUser = { ...seedUser };
   await page.addInitScript(() => localStorage.setItem("nexus_access_token", "ui-review-token"));
   await page.route("**/api/v1/auth/me", route => route.fulfill({ json: {
@@ -57,10 +73,10 @@ async function mockUsersPage(page: Page, permissions = basePermissions) {
   } }));
   await page.route("**/api/v1/users/metadata", route => route.fulfill({ json: {
     roles: [
-      { name: "Admin", permissions: permissionKeys },
+      { name: "Admin", permissions: catalogPermissionKeys },
       { name: "User", permissions: ["customers:read", "orders:read", "products:read"] },
     ],
-    permissions: permissionKeys,
+    permissions: catalogPermissionKeys,
   } }));
   await page.route("**/api/v1/users?**", route => {
     const url = new URL(route.request().url());
@@ -68,7 +84,7 @@ async function mockUsersPage(page: Page, permissions = basePermissions) {
     const search = (url.searchParams.get("search") || "").toLowerCase();
     const role = url.searchParams.get("role") || "";
     const status = url.searchParams.get("status") || "";
-    let rows = Array.from({ length: 48 }, (_, index) => userAt(index));
+    let rows = Array.from({ length: 48 }, (_, index) => userAt(index, index === 0 ? extraOverrideKeys : []));
     if (search) rows = rows.filter(user => `${user.full_name} ${user.email}`.toLowerCase().includes(search));
     if (role) rows = rows.filter(user => user.roles.includes(role));
     if (status) rows = rows.filter(user => user.is_active === (status === "active"));
@@ -131,6 +147,48 @@ test("user toolbar filters and centered pagination work across desktop and mobil
   const dimensions = await page.evaluate(() => ({ width: document.documentElement.scrollWidth, viewport: window.innerWidth }));
   expect(dimensions.width).toBeLessThanOrEqual(dimensions.viewport);
   await expect(page.getByText("Page 1 of 2")).toBeVisible();
+});
+
+test("special permission identifiers stay inert and prototype monitoring has a working positive control", async ({ page }) => {
+  const specialKeys = [
+    "constructor:read",
+    "prototype:prototype",
+    "__proto__:read",
+    "toString:toString",
+    "valueOf:valueOf",
+    "hasOwnProperty:hasOwnProperty",
+    "malformed",
+    ":",
+    "resource:action:extra",
+  ];
+  let pageErrorObserved = false;
+  let mutationRequestObserved = false;
+  page.on("pageerror", () => { pageErrorObserved = true; });
+  page.on("request", request => {
+    if (["POST", "PUT", "PATCH", "DELETE"].includes(request.method())) mutationRequestObserved = true;
+  });
+  await mockUsersPage(page, basePermissions, specialKeys, specialKeys.slice(0, 6));
+  const before = await snapshotPagePrototypes(page);
+  await page.goto("/users");
+
+  const positiveControl = await prototypeMonitorPositiveControl(page);
+  if (!prototypeSnapshotChanged(positiveControl.before, positiveControl.after) || !positiveControl.restored) {
+    throw new Error("Prototype mutation monitor failed its disposable-realm positive control");
+  }
+  await expect(page.getByRole("heading", { name: "User management" })).toBeVisible();
+  await page.getByRole("button", { name: "Avery Admin" }).click();
+  await expect(page.getByRole("dialog", { name: "Avery Admin" })).toBeVisible();
+  const after = await snapshotPagePrototypes(page);
+  if (prototypeSnapshotChanged(before, after)) {
+    throw new Error("Rendering permission identifiers changed an application prototype");
+  }
+  if (pageErrorObserved) {
+    throw new Error("Rendering permission identifiers caused a browser page error");
+  }
+  if (mutationRequestObserved) {
+    throw new Error("Rendering permission identifiers initiated an application mutation");
+  }
+  await expect(page.getByRole("button", { name: "Create user" }).first()).toBeVisible();
 });
 
 test("user details dialog closes, displays permission groups, and returns to the selected user after edit", async ({ page }) => {
