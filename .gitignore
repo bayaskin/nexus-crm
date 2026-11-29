@@ -2,6 +2,7 @@
 .env.*
 !.env.example
 !.env.qa.example
+!.env.qa-github-test.example
 .venv/
 __pycache__/
 *.py[cod]

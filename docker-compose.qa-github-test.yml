@@ -1,0 +1,83 @@
+name: nexus-qa-github-test
+
+x-github-test-environment: &github-test-environment
+  APP_ENV: test
+  DATABASE_URL: mysql+pymysql://${QA_DATABASE_USER:?Set QA_DATABASE_USER}:${QA_DATABASE_PASSWORD:?Set QA_DATABASE_PASSWORD}@qa-mysql:3306/nexus_qa_test
+  JWT_SECRET_KEY: "6e3b92a14fd708c5b6e3a9120dcf4872a56b8e1c3d9074f6a2c8e51b3d6f9047"
+  QA_DATABASE_NAME: nexus_qa_test
+  QA_DATABASE_HOST: qa-mysql
+  QA_DATABASE_USER: ${QA_DATABASE_USER:?Set QA_DATABASE_USER}
+  QA_DATABASE_PASSWORD: ${QA_DATABASE_PASSWORD:?Set QA_DATABASE_PASSWORD}
+  QA_GITHUB_TEST_PROJECT: ${QA_GITHUB_TEST_PROJECT:?Set QA_GITHUB_TEST_PROJECT}
+  QA_GITHUB_COMPOSE_PROJECT: ${COMPOSE_PROJECT_NAME:?Set the dedicated Compose project name}
+  QA_GITHUB_DB_STORAGE: tmpfs
+
+x-guard: &github-test-guard
+  volumes:
+    - ./infra/qa/qa-guard.sh:/qa/qa-guard.sh:ro
+    - ./infra/qa/qa_pytest_runner.py:/qa/qa_pytest_runner.py:ro
+    - ./infra/qa/pytest_safe_report.py:/qa/pytest_safe_report.py:ro
+
+services:
+  qa-github-mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: ${QA_MYSQL_ROOT_PASSWORD:?Set QA_MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: nexus_qa_test
+      MYSQL_USER: ${QA_DATABASE_USER:?Set QA_DATABASE_USER}
+      MYSQL_PASSWORD: ${QA_DATABASE_PASSWORD:?Set QA_DATABASE_PASSWORD}
+    tmpfs:
+      - /var/lib/mysql
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          set -eu;
+          client_config=$$(mktemp);
+          trap 'rm -f "$$client_config"' EXIT;
+          (umask 077; printf '[client]\nprotocol=TCP\nhost=127.0.0.1\nuser=%s\npassword=%s\n' "$$MYSQL_USER" "$$MYSQL_PASSWORD" > "$$client_config");
+          selected_database=$$(mysql --defaults-extra-file="$$client_config" --database=nexus_qa_test --batch --skip-column-names --execute='SELECT DATABASE()');
+          [ "$$selected_database" = "nexus_qa_test" ]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+    networks:
+      github_test_internal:
+        aliases: [qa-mysql]
+
+  qa-github-migrate:
+    <<: *github-test-guard
+    profiles: [github]
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    environment:
+      <<: *github-test-environment
+    entrypoint: ["/bin/sh", "/qa/qa-guard.sh", "qa_github_migrate"]
+    command: []
+    depends_on:
+      qa-github-mysql:
+        condition: service_healthy
+    networks: [github_test_internal]
+
+  qa-github-mysql-tests:
+    <<: *github-test-guard
+    profiles: [github]
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile.qa-github-tests
+    environment:
+      <<: *github-test-environment
+      MYSQL_TEST_DATABASE_URL: mysql+pymysql://${QA_DATABASE_USER:?Set QA_DATABASE_USER}:${QA_DATABASE_PASSWORD:?Set QA_DATABASE_PASSWORD}@qa-mysql:3306/nexus_qa_test
+      MYSQL_TEST_DATABASE_KIND: disposable
+    entrypoint: ["/bin/sh", "/qa/qa-guard.sh", "qa_github_mysql_test"]
+    command: []
+    depends_on:
+      qa-github-mysql:
+        condition: service_healthy
+    networks: [github_test_internal]
+
+networks:
+  github_test_internal:
+    internal: true

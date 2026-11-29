@@ -5,6 +5,7 @@ Revises: d620a8e4f19b
 Create Date: 2026-11-25
 """
 from typing import Sequence, Union
+import re
 
 from alembic import op
 import sqlalchemy as sa
@@ -90,6 +91,20 @@ def downgrade() -> None:
     ).scalar_one_or_none()
     if active_count not in (None, 0):
         raise RuntimeError("Cannot downgrade QA execution admissions while capacity is reserved.")
+    if bind.dialect.name == "mysql":
+        foreign_keys = bind.execute(
+            sa.text(
+                "SELECT constraint_name FROM information_schema.key_column_usage "
+                "WHERE constraint_schema = DATABASE() "
+                "AND table_name = 'qa_execution_admissions' AND column_name = 'qa_run_id' "
+                "AND referenced_table_name = 'qa_runs' AND referenced_column_name = 'id'"
+            )
+        ).scalars().all()
+        if len(foreign_keys) != 1 or not re.fullmatch(r"[A-Za-z0-9_]+", foreign_keys[0]):
+            raise RuntimeError("Cannot safely identify the QA admission run foreign key for downgrade.")
+        # MySQL may use one of the qa_run_id-leading indexes to support this FK.
+        # Drop the FK before dropping those indexes and the table.
+        op.drop_constraint(foreign_keys[0], "qa_execution_admissions", type_="foreignkey")
     op.drop_index("ix_qa_execution_admissions_run_created", table_name="qa_execution_admissions")
     op.drop_index("ix_qa_execution_admissions_run_suite_state", table_name="qa_execution_admissions")
     op.drop_index("ix_qa_execution_admissions_state_expiry", table_name="qa_execution_admissions")
