@@ -26,7 +26,7 @@ if [ "$#" -eq 0 ]; then
 fi
 shift
 case "$mode" in
-    config|api|migrate|bootstrap|reset_admin|migrate_admin_email|api_test|ui_test|qa_unit_test|qa_admission_migrate|qa_admission_mysql_test) ;;
+    config|api|migrate|bootstrap|reset_admin|migrate_admin_email|api_test|ui_test|qa_unit_test|qa_admission_migrate|qa_admission_mysql_test|qa_github_migrate|qa_github_mysql_test) ;;
     *) fail "Unknown QA safety-check mode" ;;
 esac
 
@@ -47,6 +47,13 @@ validate_admission_test_project() {
     [ "${QA_ADMISSION_DB_STORAGE:-}" = "tmpfs" ] || fail "QA admission MySQL must use disposable tmpfs storage"
 }
 
+validate_github_test_project() {
+    expected_project=nexus-qa-github-test
+    [ "${QA_GITHUB_TEST_PROJECT:-}" = "$expected_project" ] || fail "GitHub MySQL tests require the dedicated disposable project marker"
+    [ "${QA_GITHUB_COMPOSE_PROJECT:-}" = "$expected_project" ] || fail "GitHub MySQL tests refuse persistent QA or development Compose projects"
+    [ "${QA_GITHUB_DB_STORAGE:-}" = "tmpfs" ] || fail "GitHub MySQL tests require disposable tmpfs storage"
+}
+
 if [ "$mode" = "config" ]; then
     validate_database_target
     require_hex_secret QA_MYSQL_ROOT_PASSWORD "${QA_MYSQL_ROOT_PASSWORD:-}" 64
@@ -63,6 +70,7 @@ if [ "$mode" = "config" ]; then
 fi
 
 if [ "$mode" = "ui_test" ]; then
+    [ "$#" -eq 0 ] || fail "UI tests do not accept command or selector overrides"
     [ "${QA_DATABASE_NAME:-}" = "nexus_qa_test" ] || fail "QA_DATABASE_NAME must be nexus_qa_test"
     [ "${QA_DATABASE_HOST:-}" = "qa-mysql" ] || fail "QA_DATABASE_HOST must be qa-mysql"
     [ "${NEXUS_QA_MODE:-}" = "true" ] || fail "UI tests must enable NEXUS_QA_MODE=true"
@@ -72,15 +80,16 @@ if [ "$mode" = "ui_test" ]; then
     [ -z "${QA_DATABASE_USER:-}" ] && [ -z "${QA_DATABASE_PASSWORD:-}" ] || fail "UI tests must not receive database credentials"
     [ "${TEST_USER_EMAIL:-}" = "${QA_ADMIN_EMAIL:-}" ] || fail "UI tests must use the QA administrator account"
     require_hex_secret TEST_USER_PASSWORD "${TEST_USER_PASSWORD:-}" 64
-    exec npx playwright test --config=/tests/playwright.config.ts
+    exec node /tests/qa-safe-runner.mjs
 fi
 
 if [ "$mode" = "qa_unit_test" ]; then
+    [ "$#" -eq 0 ] || fail "Backend unit tests do not accept command or selector overrides"
     [ "${APP_ENV:-}" = "test" ] || fail "Backend unit tests must use APP_ENV=test"
     [ "${DATABASE_URL:-}" = "sqlite+pysqlite:///:memory:" ] || fail "Backend unit tests must use in-memory SQLite"
     [ -z "${QA_DATABASE_PASSWORD:-}" ] && [ -z "${DB_PASSWORD:-}" ] && [ -z "${MYSQL_TEST_DATABASE_URL:-}" ] && [ -z "${MYSQL_TEST_DATABASE_KIND:-}" ] || fail "Backend unit tests must not receive MySQL credentials or URLs"
     [ -z "${DB_HOST:-}" ] && [ -z "${DB_USER:-}" ] && [ -z "${DB_NAME:-}" ] && [ -z "${QA_DATABASE_HOST:-}" ] && [ -z "${QA_DATABASE_USER:-}" ] && [ -z "${QA_DATABASE_NAME:-}" ] || fail "Backend unit tests must not receive MySQL connection settings"
-    exec python -m pytest tests/test_reset_qa_admin.py tests/test_migrate_qa_admin_email.py tests/test_auth_login.py tests/test_qa_execution_admissions.py -v -p no:cacheprovider
+    exec python /qa/qa_pytest_runner.py unit
 fi
 
 validate_database_target
@@ -117,6 +126,7 @@ case "$mode" in
         exec python -m app.commands.migrate_qa_admin_email "$@"
         ;;
     api_test)
+        [ "$#" -eq 0 ] || fail "API tests do not accept command or selector overrides"
         [ "${MYSQL_TEST_DATABASE_KIND:-}" = "disposable" ] || fail "MySQL test database must be marked disposable"
         [ "${MYSQL_TEST_DATABASE_URL:-}" = "$expected_url" ] || fail "MySQL test and Alembic URLs must match"
         [ "${DB_HOST:-}" = "qa-mysql" ] || fail "API tests must connect to qa-mysql"
@@ -130,7 +140,7 @@ case "$mode" in
         require_hex_secret TEST_USER_PASSWORD "${TEST_USER_PASSWORD:-}" 64
         require_hex_secret TEST_RBAC_PASSWORD "${TEST_RBAC_PASSWORD:-}" 64
         [ "$TEST_USER_PASSWORD" != "$TEST_RBAC_PASSWORD" ] || fail "QA administrator and RBAC test passwords must differ"
-        exec pytest -q
+        exec python /qa/qa_pytest_runner.py api
         ;;
     qa_admission_migrate)
         [ "$#" -eq 0 ] || fail "QA admission migration does not accept command or selector overrides"
@@ -146,6 +156,24 @@ case "$mode" in
         require_hex_secret JWT_SECRET_KEY "${JWT_SECRET_KEY:-}" 64
         [ "${MYSQL_TEST_DATABASE_KIND:-}" = "disposable" ] || fail "MySQL test database must be marked disposable"
         [ "${MYSQL_TEST_DATABASE_URL:-}" = "$expected_url" ] || fail "QA admission tests must target the isolated QA database"
-        exec python -m pytest tests/test_qa_execution_admissions_mysql.py -v -p no:cacheprovider
+        exec python /qa/qa_pytest_runner.py admission_mysql
+        ;;
+    qa_github_migrate)
+        [ "$#" -eq 0 ] || fail "GitHub test migration does not accept command or selector overrides"
+        validate_github_test_project
+        validate_database_target
+        [ "${APP_ENV:-}" = "test" ] || fail "GitHub test migration must use APP_ENV=test"
+        require_hex_secret JWT_SECRET_KEY "${JWT_SECRET_KEY:-}" 64
+        exec alembic upgrade head
+        ;;
+    qa_github_mysql_test)
+        [ "$#" -eq 0 ] || fail "GitHub MySQL tests do not accept command or selector overrides"
+        validate_github_test_project
+        validate_database_target
+        [ "${APP_ENV:-}" = "test" ] || fail "GitHub MySQL tests must use APP_ENV=test"
+        require_hex_secret JWT_SECRET_KEY "${JWT_SECRET_KEY:-}" 64
+        [ "${MYSQL_TEST_DATABASE_KIND:-}" = "disposable" ] || fail "MySQL test database must be marked disposable"
+        [ "${MYSQL_TEST_DATABASE_URL:-}" = "$expected_url" ] || fail "GitHub MySQL test and Alembic URLs must match"
+        exec python /qa/qa_pytest_runner.py github_mysql
         ;;
 esac

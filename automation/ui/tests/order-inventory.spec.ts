@@ -1,5 +1,6 @@
 
 import { test, expect } from "../fixtures/order";
+import { safeHttpFailure } from "../fixtures/safe-diagnostics.mjs";
 
 async function getProductStock(
   page: import("@playwright/test").Page,
@@ -24,9 +25,7 @@ async function getProductStock(
   );
 
   if (!response.ok()) {
-    throw new Error(
-      `Inventory lookup failed: ${response.status()} ${await response.text()}`,
-    );
+    throw new Error(safeHttpFailure("inventory_lookup", response.status()));
   }
 
   const inventory = await response.json();

@@ -21,5 +21,10 @@ COPY tests/test_qa_orchestrator.py ./tests/test_qa_orchestrator.py
 COPY tests/test_qa_api.py ./tests/test_qa_api.py
 COPY tests/test_qa_github.py ./tests/test_qa_github.py
 COPY tests/test_qa_change_impact.py ./tests/test_qa_change_impact.py
+COPY tests/test_qa_suite_registry.py ./tests/test_qa_suite_registry.py
+COPY tests/test_qa_test_planning_provider.py ./tests/test_qa_test_planning_provider.py
+COPY tests/test_qa_test_planning_stage.py ./tests/test_qa_test_planning_stage.py
+COPY tests/test_test_plan_contract.py ./tests/test_test_plan_contract.py
 COPY tests/test_config.py ./tests/test_config.py
 COPY tests/test_qa_execution_admissions.py ./tests/test_qa_execution_admissions.py
+COPY tests/test_qa_diagnostic_runner.py ./tests/test_qa_diagnostic_runner.py

@@ -3,6 +3,11 @@ name: nexus-qa-admission-test
 x-admission-guard: &admission-guard
   volumes:
     - ./infra/qa/qa-guard.sh:/qa/qa-guard.sh:ro
+x-admission-test-guard: &admission-test-guard
+  volumes:
+    - ./infra/qa/qa-guard.sh:/qa/qa-guard.sh:ro
+    - ./infra/qa/qa_pytest_runner.py:/qa/qa_pytest_runner.py:ro
+    - ./infra/qa/pytest_safe_report.py:/qa/pytest_safe_report.py:ro
 
 x-admission-db-environment: &admission-db-environment
   APP_ENV: test
@@ -61,7 +66,7 @@ services:
     networks: [qa_admission_isolated]
 
   qa-admission-mysql-tests:
-    <<: *admission-guard
+    <<: *admission-test-guard
     profiles: [admission]
     build:
       context: ./apps/api

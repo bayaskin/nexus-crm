@@ -2,6 +2,7 @@
 import { test as base, expect } from "./customer";
 import { randomUUID } from "node:crypto";
 import type { APIRequestContext } from "@playwright/test";
+import { safeHttpFailure } from "./safe-diagnostics.mjs";
 
 export interface TestProduct {
   id: string;
@@ -44,9 +45,7 @@ export async function createProduct(
   });
 
   if (!productResponse.ok()) {
-    throw new Error(
-      `Product creation failed: ${productResponse.status()} ${await productResponse.text()}`,
-    );
+    throw new Error(safeHttpFailure("product_creation", productResponse.status()));
   }
 
   const product = await productResponse.json();
@@ -65,9 +64,7 @@ export async function createProduct(
     );
 
     if (!inventoryResponse.ok()) {
-      throw new Error(
-        `Inventory setup failed: ${inventoryResponse.status()} ${await inventoryResponse.text()}`,
-      );
+      throw new Error(safeHttpFailure("inventory_setup", inventoryResponse.status()));
     }
   }
 

@@ -1,4 +1,5 @@
 import { test, expect } from "../fixtures/product";
+import { safeHttpFailure } from "../fixtures/safe-diagnostics.mjs";
 
 async function accessToken(page: import("@playwright/test").Page) {
   const token = await page.evaluate(() => localStorage.getItem("nexus_access_token"));
@@ -8,7 +9,7 @@ async function accessToken(page: import("@playwright/test").Page) {
 
 async function inventoryBalance(request: import("@playwright/test").APIRequestContext, token: string, productId: string) {
   const response = await request.get(`/api/v1/inventory/${productId}`, { headers: { Authorization: `Bearer ${token}` } });
-  if (!response.ok()) throw new Error(`Inventory lookup failed: ${response.status()} ${await response.text()}`);
+  if (!response.ok()) throw new Error(safeHttpFailure("inventory_lookup", response.status()));
   return response.json() as Promise<{ quantity_on_hand: number; reorder_level: number }>;
 }
 

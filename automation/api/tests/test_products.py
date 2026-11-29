@@ -4,6 +4,8 @@ import uuid
 import httpx
 import pytest
 
+from security_diagnostics import assert_http_status
+
 BASE_URL = os.getenv("BASE_URL", "http://localhost:8000")
 TEST_USER_EMAIL = os.getenv("TEST_USER_EMAIL")
 TEST_USER_PASSWORD = os.getenv("TEST_USER_PASSWORD")
@@ -47,7 +49,7 @@ def product(admin_headers):
         timeout=TIMEOUT,
     )
 
-    assert response.status_code == 201, response.text
+    assert_http_status(response, 201, "products_api")
     return response.json()
 
 
@@ -201,7 +203,7 @@ def test_sku_is_normalized_before_creation(admin_headers):
         timeout=TIMEOUT,
     )
 
-    assert response.status_code == 201, response.text
+    assert_http_status(response, 201, "products_api")
     assert response.json()["sku"] == sku.upper()
 
 

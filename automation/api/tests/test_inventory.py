@@ -5,6 +5,8 @@ from concurrent.futures import ThreadPoolExecutor
 import httpx
 import pytest
 
+from security_diagnostics import assert_http_status
+
 BASE_URL = os.getenv("BASE_URL", "http://localhost:8000")
 TEST_USER_EMAIL = os.getenv("TEST_USER_EMAIL")
 TEST_USER_PASSWORD = os.getenv("TEST_USER_PASSWORD")
@@ -47,7 +49,7 @@ def product(admin_headers):
         timeout=TIMEOUT,
     )
 
-    assert response.status_code == 201, response.text
+    assert_http_status(response, 201, "inventory_api")
     return response.json()
 
 
@@ -116,7 +118,7 @@ def test_receive_stock_increases_balance(product, admin_headers):
         "purchase_receipt",
     )
 
-    assert response.status_code == 201, response.text
+    assert_http_status(response, 201, "inventory_api")
 
     data = response.json()
     assert data["movement"]["quantity_change"] == 50
@@ -126,7 +128,7 @@ def test_receive_stock_increases_balance(product, admin_headers):
 
 def test_remove_stock_decreases_balance(product, admin_headers):
     receipt = adjust_stock(admin_headers, product["id"], 50)
-    assert receipt.status_code == 201, receipt.text
+    assert_http_status(receipt, 201, "inventory_api")
 
     response = adjust_stock(
         admin_headers,
@@ -135,7 +137,7 @@ def test_remove_stock_decreases_balance(product, admin_headers):
         "damaged",
     )
 
-    assert response.status_code == 201, response.text
+    assert_http_status(response, 201, "inventory_api")
     assert response.json()["balance"]["quantity_on_hand"] == 45
 
 
@@ -274,7 +276,7 @@ def test_concurrent_adjustments_cannot_oversell(product, admin_headers):
         50,
         "purchase_receipt",
     )
-    assert receipt.status_code == 201, receipt.text
+    assert_http_status(receipt, 201, "inventory_api")
 
     def remove_thirty():
         return adjust_stock(

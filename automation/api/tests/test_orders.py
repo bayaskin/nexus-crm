@@ -5,6 +5,8 @@ import uuid
 import httpx
 import pytest
 
+from security_diagnostics import assert_http_status
+
 from concurrent.futures import ThreadPoolExecutor
 
 BASE_URL = os.getenv("BASE_URL", "http://localhost:8000")
@@ -48,7 +50,7 @@ def create_customer(headers: dict) -> dict:
         timeout=TIMEOUT,
     )
 
-    assert response.status_code == 201, response.text
+    assert_http_status(response, 201, "orders_api")
     return response.json()
 
 
@@ -67,7 +69,7 @@ def create_product(headers: dict, price: str = "19.99") -> dict:
         timeout=TIMEOUT,
     )
 
-    assert response.status_code == 201, response.text
+    assert_http_status(response, 201, "orders_api")
     return response.json()
 
 
@@ -174,7 +176,7 @@ def test_create_draft_order_with_multiple_products(
         ],
     )
 
-    assert response.status_code == 201, response.text
+    assert_http_status(response, 201, "orders_api")
 
     data = response.json()
 
@@ -204,7 +206,7 @@ def test_draft_order_does_not_deduct_inventory(
         headers=admin_headers,
         timeout=TIMEOUT,
     )
-    assert before.status_code == 200, before.text
+    assert_http_status(before, 200, "orders_api")
 
     response = create_order(
         admin_headers,
@@ -212,14 +214,14 @@ def test_draft_order_does_not_deduct_inventory(
         [{"product_id": product["id"], "quantity": 5}],
     )
 
-    assert response.status_code == 201, response.text
+    assert_http_status(response, 201, "orders_api")
 
     after = httpx.get(
         f"{BASE_URL}/v1/inventory/{product['id']}",
         headers=admin_headers,
         timeout=TIMEOUT,
     )
-    assert after.status_code == 200, after.text
+    assert_http_status(after, 200, "orders_api")
 
     assert after.json()["quantity_on_hand"] == before.json()["quantity_on_hand"]
 
@@ -235,7 +237,7 @@ def test_order_price_is_snapshotted_at_creation(
         [{"product_id": product["id"], "quantity": 2}],
     )
 
-    assert created.status_code == 201, created.text
+    assert_http_status(created, 201, "orders_api")
     order = created.json()
 
     update_product = httpx.patch(
@@ -245,7 +247,7 @@ def test_order_price_is_snapshotted_at_creation(
         timeout=TIMEOUT,
     )
 
-    assert update_product.status_code == 200, update_product.text
+    assert_http_status(update_product, 200, "orders_api")
 
     detail = httpx.get(
         f"{BASE_URL}/v1/orders/{order['id']}",
@@ -253,7 +255,7 @@ def test_order_price_is_snapshotted_at_creation(
         timeout=TIMEOUT,
     )
 
-    assert detail.status_code == 200, detail.text
+    assert_http_status(detail, 200, "orders_api")
 
     data = detail.json()
 
@@ -285,7 +287,7 @@ def test_inactive_customer_cannot_create_order(
         timeout=TIMEOUT,
     )
 
-    assert deactivate.status_code == 200, deactivate.text
+    assert_http_status(deactivate, 200, "orders_api")
 
     response = create_order(
         admin_headers,
@@ -320,7 +322,7 @@ def test_inactive_product_cannot_be_added_to_order(
         timeout=TIMEOUT,
     )
 
-    assert deactivate.status_code == 200, deactivate.text
+    assert_http_status(deactivate, 200, "orders_api")
 
     response = create_order(
         admin_headers,
@@ -376,7 +378,7 @@ def test_edit_draft_order_replaces_items_and_recalculates_total(
         [{"product_id": product["id"], "quantity": 2}],
     )
 
-    assert created.status_code == 201, created.text
+    assert_http_status(created, 201, "orders_api")
     order_id = created.json()["id"]
 
     response = httpx.patch(
@@ -393,7 +395,7 @@ def test_edit_draft_order_replaces_items_and_recalculates_total(
         timeout=TIMEOUT,
     )
 
-    assert response.status_code == 200, response.text
+    assert_http_status(response, 200, "orders_api")
 
     data = response.json()
 
@@ -418,7 +420,7 @@ def test_edit_draft_order_customer(
         [{"product_id": product["id"], "quantity": 1}],
     )
 
-    assert created.status_code == 201, created.text
+    assert_http_status(created, 201, "orders_api")
 
     order_id = created.json()["id"]
 
@@ -429,7 +431,7 @@ def test_edit_draft_order_customer(
         timeout=TIMEOUT,
     )
 
-    assert response.status_code == 200, response.text
+    assert_http_status(response, 200, "orders_api")
     assert response.json()["customer_id"] == another_customer["id"]
 
 
@@ -454,7 +456,7 @@ def test_order_list_filtering_and_pagination(
         [{"product_id": product["id"], "quantity": 1}],
     )
 
-    assert created.status_code == 201, created.text
+    assert_http_status(created, 201, "orders_api")
 
     response = httpx.get(
         f"{BASE_URL}/v1/orders",
@@ -468,7 +470,7 @@ def test_order_list_filtering_and_pagination(
         timeout=TIMEOUT,
     )
 
-    assert response.status_code == 200, response.text
+    assert_http_status(response, 200, "orders_api")
 
     data = response.json()
 
@@ -504,7 +506,7 @@ def test_read_only_role_can_read_but_cannot_create_or_update(
         [{"product_id": product["id"], "quantity": 1}],
     )
 
-    assert created.status_code == 201, created.text
+    assert_http_status(created, 201, "orders_api")
     order_id = created.json()["id"]
 
     read_response = httpx.get(
@@ -546,7 +548,7 @@ def test_sales_representative_can_create_but_cannot_update(
         [{"product_id": product["id"], "quantity": 1}],
     )
 
-    assert created.status_code == 201, created.text
+    assert_http_status(created, 201, "orders_api")
     order_id = created.json()["id"]
 
     update_response = httpx.patch(
@@ -579,7 +581,7 @@ def get_stock(headers: dict, product_id: str) -> int:
         headers=headers,
         timeout=TIMEOUT,
     )
-    assert response.status_code == 200, response.text
+    assert_http_status(response, 200, "orders_api")
     return response.json()["quantity_on_hand"]
 
 
@@ -606,7 +608,7 @@ def create_single_item_order(
         customer_id,
         [{"product_id": product_id, "quantity": quantity}],
     )
-    assert response.status_code == 201, response.text
+    assert_http_status(response, 201, "orders_api")
     return response.json()
 
 
@@ -614,7 +616,7 @@ def test_confirm_order_deducts_inventory(
     admin_headers, customer, product
 ):
     receipt = adjust_stock(admin_headers, product["id"], 20)
-    assert receipt.status_code == 201, receipt.text
+    assert_http_status(receipt, 201, "orders_api")
 
     order = create_single_item_order(
         admin_headers, customer["id"], product["id"], 5
@@ -622,7 +624,7 @@ def test_confirm_order_deducts_inventory(
 
     response = order_action(admin_headers, order["id"], "confirm")
 
-    assert response.status_code == 200, response.text
+    assert_http_status(response, 200, "orders_api")
     assert response.json()["status"] == "confirmed"
     assert get_stock(admin_headers, product["id"]) == 15
 
@@ -631,7 +633,7 @@ def test_confirm_order_with_insufficient_stock_changes_nothing(
     admin_headers, customer, product
 ):
     receipt = adjust_stock(admin_headers, product["id"], 3)
-    assert receipt.status_code == 201, receipt.text
+    assert_http_status(receipt, 201, "orders_api")
 
     order = create_single_item_order(
         admin_headers, customer["id"], product["id"], 5
@@ -655,14 +657,14 @@ def test_confirm_order_is_not_allowed_twice(
     admin_headers, customer, product
 ):
     receipt = adjust_stock(admin_headers, product["id"], 10)
-    assert receipt.status_code == 201, receipt.text
+    assert_http_status(receipt, 201, "orders_api")
 
     order = create_single_item_order(
         admin_headers, customer["id"], product["id"], 4
     )
 
     first = order_action(admin_headers, order["id"], "confirm")
-    assert first.status_code == 200, first.text
+    assert_http_status(first, 200, "orders_api")
 
     second = order_action(admin_headers, order["id"], "confirm")
     assert second.status_code == 409
@@ -676,8 +678,8 @@ def test_multi_product_confirmation_is_atomic(
     first_receipt = adjust_stock(admin_headers, product["id"], 10)
     second_receipt = adjust_stock(admin_headers, second_product["id"], 1)
 
-    assert first_receipt.status_code == 201, first_receipt.text
-    assert second_receipt.status_code == 201, second_receipt.text
+    assert_http_status(first_receipt, 201, "orders_api")
+    assert_http_status(second_receipt, 201, "orders_api")
 
     order = create_order(
         admin_headers,
@@ -687,7 +689,7 @@ def test_multi_product_confirmation_is_atomic(
             {"product_id": second_product["id"], "quantity": 2},
         ],
     )
-    assert order.status_code == 201, order.text
+    assert_http_status(order, 201, "orders_api")
 
     response = order_action(
         admin_headers, order.json()["id"], "confirm"
@@ -702,22 +704,22 @@ def test_ship_and_deliver_order(
     admin_headers, customer, product
 ):
     receipt = adjust_stock(admin_headers, product["id"], 10)
-    assert receipt.status_code == 201, receipt.text
+    assert_http_status(receipt, 201, "orders_api")
 
     order = create_single_item_order(
         admin_headers, customer["id"], product["id"], 2
     )
 
     confirm = order_action(admin_headers, order["id"], "confirm")
-    assert confirm.status_code == 200, confirm.text
+    assert_http_status(confirm, 200, "orders_api")
     assert confirm.json()["status"] == "confirmed"
 
     ship = order_action(admin_headers, order["id"], "ship")
-    assert ship.status_code == 200, ship.text
+    assert_http_status(ship, 200, "orders_api")
     assert ship.json()["status"] == "shipped"
 
     deliver = order_action(admin_headers, order["id"], "deliver")
-    assert deliver.status_code == 200, deliver.text
+    assert_http_status(deliver, 200, "orders_api")
     assert deliver.json()["status"] == "delivered"
 
     assert get_stock(admin_headers, product["id"]) == 8
@@ -727,7 +729,7 @@ def test_cancel_draft_order_does_not_change_inventory(
     admin_headers, customer, product
 ):
     receipt = adjust_stock(admin_headers, product["id"], 10)
-    assert receipt.status_code == 201, receipt.text
+    assert_http_status(receipt, 201, "orders_api")
 
     order = create_single_item_order(
         admin_headers, customer["id"], product["id"], 3
@@ -735,7 +737,7 @@ def test_cancel_draft_order_does_not_change_inventory(
 
     response = order_action(admin_headers, order["id"], "cancel")
 
-    assert response.status_code == 200, response.text
+    assert_http_status(response, 200, "orders_api")
     assert response.json()["status"] == "cancelled"
     assert get_stock(admin_headers, product["id"]) == 10
 
@@ -744,19 +746,19 @@ def test_cancel_confirmed_order_restores_inventory(
     admin_headers, customer, product
 ):
     receipt = adjust_stock(admin_headers, product["id"], 10)
-    assert receipt.status_code == 201, receipt.text
+    assert_http_status(receipt, 201, "orders_api")
 
     order = create_single_item_order(
         admin_headers, customer["id"], product["id"], 4
     )
 
     confirm = order_action(admin_headers, order["id"], "confirm")
-    assert confirm.status_code == 200, confirm.text
+    assert_http_status(confirm, 200, "orders_api")
     assert get_stock(admin_headers, product["id"]) == 6
 
     cancel = order_action(admin_headers, order["id"], "cancel")
 
-    assert cancel.status_code == 200, cancel.text
+    assert_http_status(cancel, 200, "orders_api")
     assert cancel.json()["status"] == "cancelled"
     assert get_stock(admin_headers, product["id"]) == 10
 
@@ -766,21 +768,21 @@ def test_cannot_cancel_order_after_shipping(
     admin_headers, customer, product, final_action
 ):
     receipt = adjust_stock(admin_headers, product["id"], 10)
-    assert receipt.status_code == 201, receipt.text
+    assert_http_status(receipt, 201, "orders_api")
 
     order = create_single_item_order(
         admin_headers, customer["id"], product["id"], 2
     )
 
     confirm = order_action(admin_headers, order["id"], "confirm")
-    assert confirm.status_code == 200, confirm.text
+    assert_http_status(confirm, 200, "orders_api")
 
     ship = order_action(admin_headers, order["id"], "ship")
-    assert ship.status_code == 200, ship.text
+    assert_http_status(ship, 200, "orders_api")
 
     if final_action == "deliver":
         deliver = order_action(admin_headers, order["id"], "deliver")
-        assert deliver.status_code == 200, deliver.text
+        assert_http_status(deliver, 200, "orders_api")
 
     cancel = order_action(admin_headers, order["id"], "cancel")
 
@@ -792,14 +794,14 @@ def test_cancel_confirmed_order_restores_stock_for_inactive_product(
     admin_headers, customer, product
 ):
     receipt = adjust_stock(admin_headers, product["id"], 10)
-    assert receipt.status_code == 201, receipt.text
+    assert_http_status(receipt, 201, "orders_api")
 
     order = create_single_item_order(
         admin_headers, customer["id"], product["id"], 4
     )
 
     confirm = order_action(admin_headers, order["id"], "confirm")
-    assert confirm.status_code == 200, confirm.text
+    assert_http_status(confirm, 200, "orders_api")
     assert get_stock(admin_headers, product["id"]) == 6
 
     deactivate = httpx.post(
@@ -807,11 +809,11 @@ def test_cancel_confirmed_order_restores_stock_for_inactive_product(
         headers=admin_headers,
         timeout=TIMEOUT,
     )
-    assert deactivate.status_code == 200, deactivate.text
+    assert_http_status(deactivate, 200, "orders_api")
 
     cancel = order_action(admin_headers, order["id"], "cancel")
 
-    assert cancel.status_code == 200, cancel.text
+    assert_http_status(cancel, 200, "orders_api")
     assert cancel.json()["status"] == "cancelled"
     assert get_stock_from_database(product["id"]) == 10
 
@@ -820,7 +822,7 @@ def test_concurrent_confirmation_deducts_inventory_only_once(
     admin_headers, customer, product
 ):
     receipt = adjust_stock(admin_headers, product["id"], 10)
-    assert receipt.status_code == 201, receipt.text
+    assert_http_status(receipt, 201, "orders_api")
 
     order = create_single_item_order(
         admin_headers, customer["id"], product["id"], 7
@@ -859,7 +861,7 @@ def test_remove_order_item_recalculates_total_and_preserves_price_snapshot(
         ],
     )
 
-    assert created.status_code == 201, created.text
+    assert_http_status(created, 201, "orders_api")
     order = created.json()
 
     # Change the current catalog price after the order is created.
@@ -869,7 +871,7 @@ def test_remove_order_item_recalculates_total_and_preserves_price_snapshot(
         json={"price": "99.00"},
         timeout=TIMEOUT,
     )
-    assert price_update.status_code == 200, price_update.text
+    assert_http_status(price_update, 200, "orders_api")
 
     response = httpx.delete(
         f"{BASE_URL}/v1/orders/{order['id']}/items/{product['id']}",
@@ -877,7 +879,7 @@ def test_remove_order_item_recalculates_total_and_preserves_price_snapshot(
         timeout=TIMEOUT,
     )
 
-    assert response.status_code == 200, response.text
+    assert_http_status(response, 200, "orders_api")
 
     updated = response.json()
 
@@ -904,7 +906,7 @@ def test_remove_missing_product_from_order_returns_404(
         [{"product_id": product["id"], "quantity": 1}],
     )
 
-    assert created.status_code == 201, created.text
+    assert_http_status(created, 201, "orders_api")
 
     response = httpx.delete(
         f"{BASE_URL}/v1/orders/{created.json()['id']}/items/{second_product['id']}",
@@ -926,7 +928,7 @@ def test_cannot_remove_last_order_item(
         [{"product_id": product["id"], "quantity": 2}],
     )
 
-    assert created.status_code == 201, created.text
+    assert_http_status(created, 201, "orders_api")
     order_id = created.json()["id"]
 
     response = httpx.delete(
@@ -968,7 +970,7 @@ def test_cannot_remove_item_from_confirmed_order(
             },
             timeout=TIMEOUT,
         )
-        assert receipt.status_code == 201, receipt.text
+        assert_http_status(receipt, 201, "orders_api")
 
     created = create_order(
         admin_headers,
@@ -979,7 +981,7 @@ def test_cannot_remove_item_from_confirmed_order(
         ],
     )
 
-    assert created.status_code == 201, created.text
+    assert_http_status(created, 201, "orders_api")
     order = created.json()
 
     confirm = httpx.post(
@@ -988,7 +990,7 @@ def test_cannot_remove_item_from_confirmed_order(
         timeout=TIMEOUT,
     )
 
-    assert confirm.status_code == 200, confirm.text
+    assert_http_status(confirm, 200, "orders_api")
     assert confirm.json()["status"] == "confirmed"
 
     response = httpx.delete(

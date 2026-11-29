@@ -78,8 +78,6 @@ test.describe("Order item management", () => {
     // Wait for the DELETE request to complete.
     const deleteResponse = await deleteResponsePromise;
 
-    console.log("DELETE status:", deleteResponse.status());
-
     expect(
       deleteResponse.ok(),
       `Item removal failed with HTTP ${deleteResponse.status()}`,

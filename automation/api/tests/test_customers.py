@@ -5,6 +5,8 @@ import uuid
 import httpx
 import pytest
 
+from security_diagnostics import assert_http_status
+
 BASE_URL = os.getenv("BASE_URL", "http://localhost:8000")
 TEST_USER_EMAIL = os.getenv("TEST_USER_EMAIL")
 TEST_USER_PASSWORD = os.getenv("TEST_USER_PASSWORD")
@@ -47,7 +49,7 @@ def customer(admin_headers):
         },
         timeout=TIMEOUT,
     )
-    assert response.status_code == 201, response.text
+    assert_http_status(response, 201, "customers_api")
     return response.json()
 
 
@@ -172,7 +174,7 @@ def test_contact_creation_and_primary_contact_replacement(
         },
         timeout=TIMEOUT,
     )
-    assert first.status_code == 201, first.text
+    assert_http_status(first, 201, "customers_api")
     first_contact_id = first.json()["id"]
 
     second = httpx.post(
@@ -186,7 +188,7 @@ def test_contact_creation_and_primary_contact_replacement(
         },
         timeout=TIMEOUT,
     )
-    assert second.status_code == 201, second.text
+    assert_http_status(second, 201, "customers_api")
 
     listing = httpx.get(
         contacts_url,
@@ -304,7 +306,7 @@ def test_create_customer_contact(admin_headers, customer):
         timeout=TIMEOUT,
     )
 
-    assert response.status_code == 201, response.text
+    assert_http_status(response, 201, "customers_api")
 
     contact = response.json()
     assert contact["first_name"] == "John"
@@ -326,7 +328,7 @@ def test_update_customer_contact(admin_headers, customer):
         },
         timeout=TIMEOUT,
     )
-    assert created.status_code == 201, created.text
+    assert_http_status(created, 201, "customers_api")
 
     contact_id = created.json()["id"]
 
@@ -340,7 +342,7 @@ def test_update_customer_contact(admin_headers, customer):
         timeout=TIMEOUT,
     )
 
-    assert response.status_code == 200, response.text
+    assert_http_status(response, 200, "customers_api")
     assert response.json()["first_name"] == "Jonathan"
     assert response.json()["phone"] == "312-555-0199"
     assert response.json()["email"] == "john@example.com"
@@ -362,7 +364,7 @@ def test_updating_primary_contact_unsets_previous_primary(
             },
             timeout=TIMEOUT,
         )
-        assert response.status_code == 201, response.text
+        assert_http_status(response, 201, "customers_api")
         contact_ids.append(response.json()["id"])
 
     response = httpx.patch(
@@ -372,14 +374,14 @@ def test_updating_primary_contact_unsets_previous_primary(
         timeout=TIMEOUT,
     )
 
-    assert response.status_code == 200, response.text
+    assert_http_status(response, 200, "customers_api")
 
     contacts = httpx.get(
         f"{BASE_URL}/v1/customers/{customer['id']}/contacts",
         headers=admin_headers,
         timeout=TIMEOUT,
     )
-    assert contacts.status_code == 200, contacts.text
+    assert_http_status(contacts, 200, "customers_api")
 
     primary_contacts = [
         contact for contact in contacts.json() if contact["is_primary"]
@@ -401,7 +403,7 @@ def test_update_contact_from_another_customer_returns_404(
         },
         timeout=TIMEOUT,
     )
-    assert created.status_code == 201, created.text
+    assert_http_status(created, 201, "customers_api")
 
     second_customer_response = httpx.post(
         f"{BASE_URL}/v1/customers",
@@ -413,7 +415,7 @@ def test_update_contact_from_another_customer_returns_404(
         },
         timeout=TIMEOUT,
     )
-    assert second_customer_response.status_code == 201, second_customer_response.text
+    assert_http_status(second_customer_response, 201, "customers_api")
 
     second_customer_id = second_customer_response.json()["id"]
 

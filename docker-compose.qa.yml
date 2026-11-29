@@ -23,6 +23,11 @@ x-qa-api-environment: &qa-api-environment
 x-qa-guard: &qa-guard
   volumes:
     - ./infra/qa/qa-guard.sh:/qa/qa-guard.sh:ro
+x-qa-test-guard: &qa-test-guard
+  volumes:
+    - ./infra/qa/qa-guard.sh:/qa/qa-guard.sh:ro
+    - ./infra/qa/qa_pytest_runner.py:/qa/qa_pytest_runner.py:ro
+    - ./infra/qa/pytest_safe_report.py:/qa/pytest_safe_report.py:ro
 
 services:
   qa-config-check:
@@ -191,7 +196,7 @@ services:
     networks: [qa_data]
 
   api-tests:
-    <<: *qa-guard
+    <<: *qa-test-guard
     profiles: [test]
     entrypoint: ["/bin/sh", "/qa/qa-guard.sh", "api_test"]
     environment:
@@ -246,7 +251,7 @@ services:
     command: []
 
   qa-unit-tests:
-    <<: *qa-guard
+    <<: *qa-test-guard
     profiles: [test]
     build:
       context: ./apps/api

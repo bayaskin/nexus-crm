@@ -13,7 +13,7 @@ if (qaMode) {
 export default defineConfig({
   testDir: './tests',
   fullyParallel: true,
-  reporter: qaMode ? [['list']] : [['list'], ['html', { open: 'never' }]],
+  reporter: qaMode ? [['./qa-safe-reporter.mjs']] : [['list'], ['html', { open: 'never' }]],
   use: {
     baseURL: process.env.BASE_URL ?? 'http://localhost:8080',
     ...artifacts,
